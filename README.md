@@ -2,7 +2,7 @@
 
 # 🏨 MoteLa
 
-**Fondasi aplikasi pemesanan hotel berbasis Laravel, lengkap dengan autentikasi email dan Google.**
+**Fondasi aplikasi pemesanan hotel berbasis Laravel, lengkap dengan autentikasi email, login Google, dan isi saldo via QRIS.**
 
 ![Laravel](https://img.shields.io/badge/Laravel-13-FF2D20?style=for-the-badge&logo=laravel&logoColor=white)
 ![PHP](https://img.shields.io/badge/PHP-8.3+-777BB4?style=for-the-badge&logo=php&logoColor=white)
@@ -14,6 +14,7 @@
 [Fitur](#-fitur) •
 [Instalasi](#-instalasi) •
 [Konfigurasi](#%EF%B8%8F-konfigurasi) •
+[Top Up](#-uji-coba-top-up-qris) •
 [Rute](#%EF%B8%8F-daftar-rute) •
 [Rencana](#%EF%B8%8F-rencana-pengembangan)
 
@@ -28,7 +29,7 @@
 
 ## 📖 Tentang Proyek
 
-**MoteLa** adalah aplikasi web pemesanan hotel yang sedang dibangun. Tahap saat ini berfokus pada **sistem akun yang aman**: pendaftaran, verifikasi email, login, dan login dengan Google. Struktur data saldo pengguna sudah disiapkan untuk fitur transaksi berikutnya.
+**MoteLa** adalah aplikasi web pemesanan hotel yang sedang dibangun. Sistem akun dan **isi saldo dengan QRIS (Midtrans Sandbox)** sudah dibuat. Struktur data hotel sudah disiapkan untuk tahap berikutnya.
 
 ## ✨ Fitur
 
@@ -40,7 +41,10 @@
 | 🌐 **Login Google** | Via Laravel Socialite, otomatis tertaut ke akun dengan email yang sama |
 | 🛡️ **Pembatasan percobaan** | 5 kali gagal login dari satu IP akan dijeda hingga 60 detik |
 | 📱 **Tampilan responsif** | Halaman login dan daftar menyesuaikan ponsel maupun desktop |
-| 💰 **Data saldo** | Tabel dan relasi saldo pengguna (belum ada tampilannya) |
+| 💰 **Saldo** | Saldo pengguna tampil di dashboard |
+| 📲 **Top up QRIS** | Nominal cepat atau bebas (Rp10.000 sampai Rp5.000.000), QR tampil dalam popup |
+| 🔄 **Status otomatis** | Popup memeriksa status transaksi secara berkala; saldo bertambah setelah notifikasi Midtrans diterima |
+| 🧾 **Riwayat top up** | 5 transaksi terakhir, QR yang masih menunggu bisa dibuka lagi |
 
 ## 🔄 Alur Autentikasi
 
@@ -57,9 +61,30 @@ flowchart LR
     E --> G
 ```
 
+## 💳 Alur Top Up
+
+```mermaid
+sequenceDiagram
+    actor U as Pengguna
+    participant A as MoteLa
+    participant M as Midtrans
+    U->>A: Pilih nominal (POST /topup)
+    A->>M: Buat transaksi QRIS
+    M-->>A: URL kode QR
+    A-->>U: Tampilkan QR
+    U->>M: Bayar
+    M->>A: POST /midtrans/notification
+    A->>A: Verifikasi tanda tangan, tambah saldo
+    U->>A: Cek status berkala
+    A-->>U: Pembayaran berhasil
+```
+
+Status transaksi: `pending`, `paid`, `expired`, `cancel`, `deny`. Notifikasi hanya diproses untuk transaksi `pending`, sehingga saldo tidak bertambah dua kali.
+
 ## 🧰 Teknologi
 
 - **Backend:** Laravel 13, PHP 8.3+, Laravel Socialite
+- **Pembayaran:** Midtrans Core API (QRIS, Sandbox)
 - **Frontend:** Blade, Tailwind CSS 4, Vite 8
 - **Database:** SQLite (bawaan `.env.example`) atau MySQL
 
@@ -144,6 +169,33 @@ MAIL_FROM_ADDRESS="emailanda@gmail.com"
 > [!IMPORTANT]
 > Simpan semua kredensial **hanya di file `.env`**. File tersebut tidak boleh di-commit.
 
+### Midtrans (Sandbox)
+
+Ambil *Server Key* dan *Client Key* di [dashboard Midtrans Sandbox](https://dashboard.sandbox.midtrans.com/), lalu tambahkan ke `.env`:
+
+```env
+MIDTRANS_SERVER_KEY=isi-server-key-sandbox
+MIDTRANS_CLIENT_KEY=isi-client-key-sandbox
+MIDTRANS_SIGNATURE_KEY=isi-server-key-sandbox
+MIDTRANS_IS_PRODUCTION=false
+```
+
+- `MIDTRANS_SIGNATURE_KEY` diisi **sama dengan Server Key**, karena dipakai untuk memverifikasi tanda tangan notifikasi.
+- URL API saat ini selalu mengarah ke Sandbox. `MIDTRANS_IS_PRODUCTION` belum berpengaruh.
+
+## 🧪 Uji Coba Top Up QRIS
+
+Midtrans tidak bisa mengakses `localhost`, jadi notifikasi butuh URL publik.
+
+1. Jalankan aplikasi, lalu buka *tunnel*, misalnya `ngrok http 8000`.
+2. Di dashboard Sandbox, isi *Payment Notification URL* dengan `https://alamat-tunnel-anda/midtrans/notification`.
+3. Login, pilih nominal, lalu klik **Buat QRIS**.
+4. Salin alamat gambar QR ke [simulator QRIS Midtrans](https://simulator.sandbox.midtrans.com/qris/index) dan selesaikan pembayaran.
+5. Popup akan berubah menjadi berhasil dan saldo bertambah.
+
+> [!NOTE]
+> Tanpa notifikasi dari Midtrans, transaksi tetap berstatus `pending`.
+
 ## 👤 Akun Uji Coba
 
 Dibuat oleh perintah `php artisan migrate --seed`:
@@ -169,6 +221,9 @@ Dibuat oleh perintah `php artisan migrate --seed`:
 | GET | `/email/verify/{id}/{hash}` | Proses verifikasi | Login, tautan bertanda tangan |
 | POST | `/email/verification-notification` | Kirim ulang tautan | Login, maks. 6 kali per menit |
 | GET | `/dashboard` | Dashboard | Login dan terverifikasi |
+| POST | `/topup` | Buat transaksi QRIS | Login dan terverifikasi |
+| GET | `/topup/{transaksi}` | Detail dan status transaksi | Login, terverifikasi, pemilik transaksi |
+| POST | `/midtrans/notification` | Notifikasi pembayaran | Publik, cek tanda tangan (tanpa CSRF) |
 | POST | `/logout` | Keluar | Login |
 
 ## 📂 Struktur Penting
@@ -176,14 +231,18 @@ Dibuat oleh perintah `php artisan migrate --seed`:
 ```text
 MoteLa/
 ├── app/
-│   ├── Http/Controllers/AuthController.php   # Logika autentikasi
-│   └── Models/                               # User, Saldo
+│   ├── Http/Controllers/
+│   │   ├── AuthController.php                # Logika autentikasi
+│   │   ├── TransaksiController.php           # Top up dan notifikasi Midtrans
+│   │   └── HotelController.php               # Masih kosong
+│   └── Models/                               # User, Saldo, Transaksi, Hotel
 ├── database/
 │   ├── migrations/                           # Struktur tabel
 │   └── seeders/DatabaseSeeder.php            # Akun uji coba
 ├── resources/views/
 │   ├── auth/                                 # Login, daftar, verifikasi
-│   └── dashboard.blade.php
+│   ├── components/layout.blade.php           # Kerangka halaman
+│   └── dashboard.blade.php                   # Saldo, form top up, riwayat
 └── routes/web.php                            # Daftar rute
 ```
 
@@ -193,11 +252,14 @@ MoteLa/
 - [x] Verifikasi email
 - [x] Login dengan Google
 - [ ] Lupa kata sandi
-- [ ] Tampilan saldo di dashboard
+- [x] Tampilan saldo di dashboard
+- [x] Top up saldo dengan QRIS (Sandbox)
+- [x] Riwayat top up
 - [ ] Hak akses admin dan user
 - [ ] Daftar hotel dan kamar
 - [ ] Pemesanan kamar
-- [ ] Pembayaran QRIS
+- [ ] Pembayaran pemesanan dengan saldo
+- [ ] Midtrans mode produksi
 
 ## 🤝 Kontribusi
 
