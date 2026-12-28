@@ -37,7 +37,7 @@ class User extends Authenticatable implements MustVerifyEmail
     }
 
     public function riwayatSaldo(){
-        return $this->hasMany(Saldo::class);
+        return $this->hasMany(Transaksi::class);
     }
     
 }

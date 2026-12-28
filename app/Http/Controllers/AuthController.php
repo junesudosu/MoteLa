@@ -47,7 +47,7 @@ class AuthController extends Controller
 
     public function register (Request $request){
         $credentials = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['required', 'email', 'unique:users,email'],
             'password' => ['required', 'confirmed', Password::defaults()],
             'name' => ['required', 'string', 'max:255'],
             'terms' => ['accepted']
@@ -78,7 +78,11 @@ class AuthController extends Controller
     }
 
     public function callbackGoogle(){
-        $googleUser = Socialite::driver('google')->user();
+        try{
+            $googleUser = Socialite::driver('google')->user();
+        }catch(\Exception $e){
+            return redirect('/login')->withErrors(['email' => 'Login Google dibatalkan atau gagal.']);
+        }
         if (!($googleUser->user['email_verified'] ?? false)){
             return redirect('/login')->withErrors(['email' => 'Email belum terverifikasi!']);
         }
@@ -89,9 +93,15 @@ class AuthController extends Controller
                 if($user->google_id !== null){
                     return redirect('/login')->withErrors(['email' => 'Akun sudah terhubung ke email lain.']);
                 }
-                $user->google_id = $googleUser->id;
-                $user->email_verified_at = now();
-                $user->save();
+                if($user->email_verified_at === null){
+                    $user->password = Hash::make(Str::random(40));
+                    $user->google_id = $googleUser->id;
+                    $user->email_verified_at = now();
+                    $user->save();
+                }elseif($user->email_verified_at !== null){
+                    $user->google_id = $googleUser->id;
+                    $user->save();
+                }
             } else {
                 $user = User::create([
                     'name' => $googleUser->name,
@@ -99,9 +109,11 @@ class AuthController extends Controller
                     'google_id' => $googleUser->id,
                     'password' => Hash::make(Str::random(40)),
                 ]);
+                $user->email_verified_at = now();
+                $user->save();
+                event(new Registered($user));
             }
         }
-        event(new Registered($user));
         Auth::login($user, true);
         request()->session()->regenerate();
         return redirect('/dashboard');
